@@ -341,9 +341,15 @@ class CMLBaseTask(BaseSalesforceTask):
         """Query an sObject by Name and return a Name->Id mapping."""
         if not names:
             return {}
-        name_filter = ",".join(soql_quote(n) for n in names)
-        records = self.soql_query(f"SELECT Id, Name FROM {obj_name} WHERE Name IN ({name_filter})")
-        return {r["Name"]: r["Id"] for r in records}
+        # Chunked: the query goes in the GET URL, and a few hundred names exceed the server's
+        # header limit (HTTP 431, measured with 478 product names on a 264 org).
+        out: Dict[str, str] = {}
+        ordered = sorted(names)
+        for i in range(0, len(ordered), 100):
+            name_filter = ",".join(soql_quote(n) for n in ordered[i:i + 100])
+            records = self.soql_query(f"SELECT Id, Name FROM {obj_name} WHERE Name IN ({name_filter})")
+            out.update({r["Name"]: r["Id"] for r in records})
+        return out
 
     # -- CSV helpers ---------------------------------------------------
 
